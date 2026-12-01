@@ -41,6 +41,16 @@ Agent 在收到答案的同时，也收到你对这个回答有多确定、以�
 3. Agent 调用 `ask_user_question` 时，输入框位置会出现带滑块与备注的卡片。
 4. 多题时卡片像原版一样**一次只显示一题**：右上角是 `‹ 第 i / n 题 ›` 与翻页箭头，底部圆点表示每题进度（实心=已答、半透明=已跳过、空心=未作答、描边=当前题），点圆点可跳转；未答完时点「提交回答」会跳到第一道未答题；没有选项的题目输入框标签是「你的回答」。
 
+### 从 GitHub 安装
+
+本仓库未发布到 npm，按本地目录安装：
+
+```sh
+git clone https://github.com/Rosmeowtis/dsh-detailed-ask.git
+```
+
+然后在 **插件** 页 → **添加插件** 选择克隆下来的目录（或用 `plugin_manager` 的 `install_bundle`，target 为绝对路径）。安装后无需重启 dsh。
+
 ## 实现
 
 - **Host 半侧**（`index.js`）：在 `agent/created` 时把同名 `ask_user_question` 工具注册到该 Agent 自己的作用域层，覆盖 preset 里的原版工具（与 hashline 系列工具相同的覆盖方式）；工具调用 `ctx.userQuestions.ask()`，并把答案里的 `confidence` / `note` 透出到结果中。
