@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Detailed ask_user_question",
+    "description": "Replaces the Web ask_user_question card with the same question card plus a per-question confidence slider (default 100%) and an optional note box. The agent receives each answer together with how sure the user is and the considerations they typed, so it can confirm weak assumptions or follow the user's extra context instead of reading only the selected option. It takes over the Web question composer and shadows the ask_user_question tool for new agents; other clients such as approvals, plan review, and terminal UIs keep working through their own surfaces, with plan review rendered as a generic question card. Turn the bundle off in Plugins to restore the shipped card."
+  }
+}

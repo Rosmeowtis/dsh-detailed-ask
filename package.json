@@ -1,0 +1,50 @@
+{
+  "name": "dsh-detailed-ask",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Detailed ask_user_question for DeepSeek Harness: the same question card, plus a per-question confidence slider (default 100%) and an optional note box, so the agent learns how sure the user is and what else they considered.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client/index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    },
+    "engines": {
+      "dsh": ">=0.2.0"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "ask-user-question",
+    "confidence",
+    "note"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,12 @@
+# dsh-detailed-ask: the same ask_user_question card, with confidence and notes.
+#
+# 1. The Web question card is taken over by this bundle's own client half, so the
+#    shipped composer no longer owns the composer seat. Its host half is a no-op.
+- id: ui-user-questions
+  name: '@deepseek-ai/dsh-client-ui-user-questions'
+  disabled: true
+# 2. The bundle's host half shadows the model-facing ask_user_question tool on
+#    each agent's own scope layer, and its client half answers the requests.
+- insert:
+    - id: detailed-ask
+      name: 'dsh-detailed-ask'

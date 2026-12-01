@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Question bubble with a confidence slider">
+  <path d="M9 5h18a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6h-9.5l-7 5.5V26H9a6 6 0 0 1-6-6V11a6 6 0 0 1 6-6Z" fill="#3a6fd8"/>
+  <rect x="9.5" y="14.6" width="17" height="2.8" rx="1.4" fill="#ffffff" opacity="0.5"/>
+  <circle cx="25" cy="16" r="3.4" fill="#ffffff"/>
+  <circle cx="11.5" cy="16" r="1.4" fill="#ffffff" opacity="0.75"/>
+</svg>
