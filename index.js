@@ -8,8 +8,10 @@
  * Placement: rendering a question is a host UI capability, while the tool
  * belongs to the presets that include it. A plugin-layer registration cannot
  * shadow a preset tool, so — like the shipped hashline tools — this registers
- * on each agent's own (nearer) scope layer from `agent/created`. The agent's
- * layer wins over the preset's, and it unwinds when the agent is disposed.
+ * on each agent's own (nearer) scope layer from `agent/created`, plus once for
+ * every live agent when the plugin loads, so enabling or reloading the bundle
+ * reaches a conversation that was already running. The agent's layer wins over
+ * the preset's, and it unwinds when the agent is disposed.
  *
  * The definition is written against the registry's raw JSON Schema vocabulary
  * instead of `defineTool`, so this bundle imports nothing and loads from any
@@ -209,12 +211,23 @@ function buildTool(ctx) {
 export function apply(ctx) {
   const registered = new WeakSet()
   const disposers = new Set()
-  ctx.effect(() => {
-    const off = ctx.on('agent/created', ({ agent }) => {
-      if (registered.has(agent)) return
-      registered.add(agent)
+  const install = (agent) => {
+    if (registered.has(agent)) return
+    registered.add(agent)
+    try {
       disposers.add(agent.ctx.tools.register(buildTool(ctx)))
-    })
+    } catch (error) {
+      // One agent's layer failing must not take the whole plugin down; the
+      // preset tool simply stays authoritative for that agent.
+      ctx.logger?.warn(`detailed-ask: could not shadow ask_user_question for agent ${String(agent.id)}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  ctx.effect(() => {
+    const off = ctx.on('agent/created', ({ agent }) => { install(agent) })
+    // Shadow the preset tool for agents that already exist when this plugin
+    // loads, so enabling or reloading the bundle reaches a live conversation on
+    // its next step instead of waiting for the next resume or a new Session.
+    for (const agent of ctx.get?.('agents')?.list?.() ?? []) install(agent)
     return () => {
       off()
       for (const dispose of disposers) dispose()

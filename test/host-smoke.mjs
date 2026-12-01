@@ -80,4 +80,19 @@ await assert.rejects(
   /questions\[0\]\.options\[0\]\.label/u,
 )
 
+// Agents that already exist when the plugin loads are shadowed at once, so a
+// live conversation picks the replacement up on its next step.
+let retroTool
+let retroListener
+const liveAgent = { id: 'live', ctx: { tools: { register(definition) { retroTool = definition; return () => {} } } } }
+apply({
+  userQuestions: { ask: async () => ({ answers: [] }) },
+  effect(callback) { callback(); return () => {} },
+  on(_event, listener) { retroListener = listener; return () => {} },
+  get(service) { return service === 'agents' ? { list: () => [liveAgent] } : undefined },
+})
+assert.equal(retroTool.name, 'ask_user_question')
+assert.equal(retroTool.description, tool.description)
+assert.equal(typeof retroListener, 'function', 'agent/created stays wired for later agents')
+
 console.log('host smoke test passed')
