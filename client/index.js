@@ -24,13 +24,18 @@ window.__ModuleLoader__.load({
     /** Simplified Chinese copy; the key set every other dictionary follows. */
     const zh = {
       title: '需要你的确认',
-      progress: '已答 {done}/{total}',
+      counter: '第 {index} / {total} 题',
+      prev: '上一题',
+      next: '下一题',
+      goto: '跳到第 {index} 题',
       confidence: '把握程度',
       confidenceHint: '0% 表示完全没把握，100% 表示非常确定',
       note: '备注（可选）',
       notePlaceholder: '补充说明、前提条件、其他考虑…会一并交给 Agent',
       custom: '其他答案',
       customPlaceholder: '可选：直接输入你的答案',
+      answer: '你的回答',
+      answerPlaceholder: '输入你的回答（必填）',
       customOverrides: '已填写其他答案，提交时用它取代所选选项',
       skip: '跳过此题',
       unskip: '取消跳过',
@@ -48,13 +53,18 @@ window.__ModuleLoader__.load({
     /** English copy. */
     const en = {
       title: 'Your input is needed',
-      progress: '{done}/{total} answered',
+      counter: 'Question {index} of {total}',
+      prev: 'Previous question',
+      next: 'Next question',
+      goto: 'Go to question {index}',
       confidence: 'Confidence',
       confidenceHint: '0% means no confidence at all; 100% means you are sure',
       note: 'Note (optional)',
       notePlaceholder: 'Caveats, assumptions, anything else the agent should weigh…',
       custom: 'Other answer',
       customPlaceholder: 'Optional: type your own answer',
+      answer: 'Your answer',
+      answerPlaceholder: 'Type your answer (required)',
       customOverrides: 'Your own answer replaces the selected option when submitted',
       skip: 'Skip this question',
       unskip: 'Undo skip',
@@ -222,14 +232,30 @@ window.__ModuleLoader__.load({
      * Start from the cached drafts of this card, or fresh ones.
      * @param {string} key - card key.
      * @param {object[]} questions - the request's question batch.
-     * @returns {{ drafts: object[], skips: boolean[] }} editable state.
+     * @returns {{ drafts: object[], skips: boolean[], index: number }} editable state.
      */
     function readCached(key, questions) {
       const cached = draftCache.get(key)
-      if (cached !== undefined && cached.drafts.length === questions.length && cached.skips.length === questions.length) {
+      if (cached !== undefined
+        && cached.drafts.length === questions.length
+        && cached.skips.length === questions.length
+        && Number.isInteger(cached.index)
+        && cached.index >= 0
+        && cached.index < questions.length) {
         return cached
       }
-      return { drafts: questions.map(createDraft), skips: questions.map(() => false) }
+      return { drafts: questions.map(createDraft), skips: questions.map(() => false), index: 0 }
+    }
+
+    /**
+     * The first question that is neither answered nor skipped.
+     * @param {object[]} questions - the request's question batch.
+     * @param {object[]} drafts - one draft per question.
+     * @param {boolean[]} skips - per-question skip state.
+     * @returns {number} question index, or -1 when every question is settled.
+     */
+    function firstIncomplete(questions, drafts, skips) {
+      return questions.findIndex((_question, position) => skips[position] !== true && !isAnswered(drafts[position]))
     }
 
     /**
@@ -305,30 +331,45 @@ window.__ModuleLoader__.load({
      */
     function QuestionFlow({ card, t }) {
       const questions = card.questions
+      const total = questions.length
       const initial = readCached(card.key, questions)
       const [drafts, setDrafts] = React.useState(initial.drafts)
       const [skips, setSkips] = React.useState(initial.skips)
+      const [position, setPosition] = React.useState(initial.index)
       const [phase, setPhase] = React.useState('editing')
       const [failure, setFailure] = React.useState('')
+      const bodyRef = React.useRef(null)
 
       React.useEffect(() => {
-        draftCache.set(card.key, { drafts, skips })
-      }, [card.key, drafts, skips])
+        draftCache.set(card.key, { drafts, skips, index: position })
+      }, [card.key, drafts, skips, position])
 
-      const unanswered = questions.reduce((count, _question, index) => (
-        skips[index] === true || isAnswered(drafts[index]) ? count : count + 1
-      ), 0)
-      const canSubmit = phase === 'editing' && unanswered === 0
+      // Navigation starts a question from its first line, like the pager does.
+      React.useEffect(() => {
+        bodyRef.current?.scrollTo?.({ top: 0 })
+      }, [position])
 
-      const updateDraft = (index, updater) => {
-        setDrafts(previous => previous.map((draft, position) => (position === index ? updater(draft) : draft)))
+      const index = Math.min(Math.max(position, 0), total - 1)
+      const question = questions[index]
+      const unanswered = firstIncomplete(questions, drafts, skips) === -1
+        ? 0
+        : questions.reduce((count, _item, spot) => (
+          skips[spot] === true || isAnswered(drafts[spot]) ? count : count + 1
+        ), 0)
+
+      const goTo = (next) => {
+        setPosition(Math.min(Math.max(next, 0), total - 1))
       }
 
-      const chooseOption = (index, question, label) => {
-        updateDraft(index, (draft) => {
-          if (question.multiSelect === true) {
+      const updateDraft = (target, updater) => {
+        setDrafts(previous => previous.map((draft, spot) => (spot === target ? updater(draft) : draft)))
+      }
+
+      const chooseOption = (target, item, label) => {
+        updateDraft(target, (draft) => {
+          if (item.multiSelect === true) {
             const selected = draft.selected.includes(label)
-              ? draft.selected.filter(item => item !== label)
+              ? draft.selected.filter(entry => entry !== label)
               : [...draft.selected, label]
             return { ...draft, selected }
           }
@@ -336,12 +377,18 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const toggleSkip = (index) => {
-        setSkips(previous => previous.map((skip, position) => (position === index ? !skip : skip)))
+      const toggleSkip = (target) => {
+        setSkips(previous => previous.map((skip, spot) => (spot === target ? !skip : skip)))
       }
 
       const submit = () => {
-        if (!canSubmit) return
+        if (phase !== 'editing') return
+        // An incomplete batch sends the user to the first question still open.
+        const missing = firstIncomplete(questions, drafts, skips)
+        if (missing !== -1) {
+          goTo(missing)
+          return
+        }
         try {
           if (card.submit(buildAnswers(questions, drafts, skips)) !== true) throw new Error(t('unavailable'))
           setPhase('submitting')
@@ -375,10 +422,26 @@ window.__ModuleLoader__.load({
         h('div', { className: 'da-card' },
           h('div', { className: 'da-strip' },
             h('span', { className: 'da-strip-title' }, t('title')),
-            h('span', null, t('progress', { done: questions.length - unanswered, total: questions.length })),
+            h('div', { className: 'da-nav' },
+              h('button', {
+                type: 'button',
+                className: 'da-arrow',
+                disabled: index === 0,
+                'aria-label': t('prev'),
+                onClick: () => goTo(index - 1),
+              }, '\u2039'),
+              h('span', { className: 'da-counter' }, t('counter', { index: index + 1, total })),
+              h('button', {
+                type: 'button',
+                className: 'da-arrow',
+                disabled: index === total - 1,
+                'aria-label': t('next'),
+                onClick: () => goTo(index + 1),
+              }, '\u203a'),
+            ),
           ),
-          h('div', { className: 'da-body' },
-            questions.map((question, index) => renderQuestion({
+          h('div', { className: 'da-body', ref: bodyRef },
+            renderQuestion({
               t,
               question,
               index,
@@ -389,8 +452,21 @@ window.__ModuleLoader__.load({
               onConfidence: value => updateDraft(index, draft => ({ ...draft, confidence: value })),
               onNote: value => updateDraft(index, draft => ({ ...draft, note: value })),
               onToggleSkip: () => toggleSkip(index),
-            })),
+            }),
           ),
+          total < 2 ? null : h('div', { className: 'da-pager' }, questions.map((item, spot) => {
+            const state = skips[spot] === true ? 'skipped' : isAnswered(drafts[spot]) ? 'answered' : 'unanswered'
+            return h('button', {
+              key: `${item.id}-dot-${String(spot)}`,
+              type: 'button',
+              className: 'da-dot',
+              'data-state': state,
+              'data-current': spot === index ? 'true' : 'false',
+              'aria-label': t('goto', { index: spot + 1 }),
+              'aria-current': spot === index ? 'step' : 'false',
+              onClick: () => setPosition(spot),
+            })
+          })),
           h('div', { className: 'da-actions' },
             h('span', { className: 'da-status', 'data-tone': tone }, status),
             h('button', {
@@ -404,7 +480,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'da-button',
               'data-variant': 'primary',
-              disabled: !canSubmit,
+              disabled: phase !== 'editing',
               onClick: submit,
             }, t('submit')),
           ),
@@ -420,7 +496,8 @@ window.__ModuleLoader__.load({
     function renderQuestion(args) {
       const { t, question, index, draft, skipped, onChoose, onCustom, onConfidence, onNote, onToggleSkip } = args
       const options = question.options ?? []
-      const customActive = question.multiSelect !== true && draft.custom.trim() !== ''
+      const optionless = options.length === 0
+      const customActive = !optionless && question.multiSelect !== true && draft.custom.trim() !== ''
       return h('section', {
         key: `${question.id}-${String(index)}`,
         className: 'da-question',
@@ -450,13 +527,13 @@ window.__ModuleLoader__.load({
         option.description === undefined ? null : h('span', { className: 'da-option-desc' }, option.description))
       })),
       h('label', { className: 'da-field' },
-        h('span', { className: 'da-label' }, t('custom')),
+        h('span', { className: 'da-label' }, t(optionless ? 'answer' : 'custom')),
         h('textarea', {
           className: 'da-textarea',
           rows: 1,
           value: draft.custom,
           disabled: skipped,
-          placeholder: t('customPlaceholder'),
+          placeholder: t(optionless ? 'answerPlaceholder' : 'customPlaceholder'),
           onChange: event => onCustom(event.target.value),
         })),
       customActive ? h('div', { className: 'da-hint' }, t('customOverrides')) : null,
@@ -531,8 +608,19 @@ window.__ModuleLoader__.load({
 .da-button{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:18px;padding:6px 16px;cursor:pointer}
 .da-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
 .da-button:disabled{opacity:.5;cursor:default}
-.da-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-brand-primary);color:#fff}
+.da-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .da-button[data-variant='ghost']{border-color:transparent;color:var(--dsw-alias-label-secondary)}
+.da-nav{display:flex;align-items:center;gap:6px}
+.da-arrow{appearance:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer}
+.da-arrow:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}
+.da-arrow:disabled{opacity:.35;cursor:default}
+.da-counter{min-width:84px;text-align:center;font-variant-numeric:tabular-nums}
+.da-pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:4px 16px 10px}
+.da-dot{appearance:none;width:10px;height:10px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:transparent;cursor:pointer}
+.da-dot[data-state='answered']{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary)}
+.da-dot[data-state='skipped']{border-color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-label-secondary);opacity:.55}
+.da-dot[data-current='true']{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.da-arrow:focus-visible,.da-dot:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 `
 
     /* ---------------------------------------------------------------- plugin */
